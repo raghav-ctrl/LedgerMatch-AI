@@ -1,0 +1,46 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+# Next.js and Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+# Local financial data and account/session stores
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.csv
+*.xlsx
+*.xls
+*.xes
+*.xes.gz
+*.zip
+# Credentials and private configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+# Local exports, temporary files, IDE
+/reports/
+/exports/
+*.log
+*.bak
+.vscode/
+.DS_Store
+Thumbs.db
