@@ -8,10 +8,10 @@ import random
 import statistics
 from collections import defaultdict
 from contextlib import closing
-from pathlib import Path
+from data_paths import DATA_DIR
 from database import get_connection
 
-LABEL_PATH = Path(__file__).resolve().parents[2] / 'data' / 'synthetic_ground_truth.json'
+LABEL_PATH = DATA_DIR / 'synthetic_ground_truth.json'
 FEATURES = {
     'log_invoice_value': 'Invoice value (log scale)',
     'billed_quantity': 'Total billed quantity',

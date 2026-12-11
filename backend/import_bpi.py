@@ -10,7 +10,9 @@ import sqlite3
 import xml.etree.ElementTree as ET
 import zipfile
 
-DB = Path(__file__).resolve().parent.parent / 'data' / 'bpi2019.db'
+from data_paths import DATA_DIR
+
+DB = DATA_DIR / 'bpi2019.db'
 
 @contextmanager
 def open_xes(path):

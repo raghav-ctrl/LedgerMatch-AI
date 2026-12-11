@@ -4,7 +4,7 @@ Ground truth is used only by evaluate(), never by detect() or run_audit().
 """
 import argparse
 import json
-from pathlib import Path
+from data_paths import DATA_DIR
 from database import get_connection
 
 
@@ -107,7 +107,7 @@ def run_audit():
 
 
 def evaluate(findings):
-    path = Path(__file__).resolve().parent.parent / 'data' / 'synthetic_ground_truth.json'
+    path = DATA_DIR / 'synthetic_ground_truth.json'
     labels = json.loads(path.read_text(encoding='utf-8'))
     expected = {(f['control'], f['record_id']) for f in labels['expected_findings']}
     predicted = {(f['control_name'], f['record_id']) for f in findings}

@@ -10,13 +10,13 @@ import zipfile
 from contextlib import closing
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
+from data_paths import DATA_DIR
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from data_imports import COLUMNS, analyze
 
 router = APIRouter(prefix='/api/datasets')
-HISTORY = Path(__file__).resolve().parent.parent / 'data' / 'import_history.db'
+HISTORY = DATA_DIR / 'import_history.db'
 OPTIONAL = {'payment_date','payment_paise','second_payment_date','second_payment_paise'}
 MONEY = {c for c in COLUMNS if c.endswith('_paise')}
 ALIASES = {

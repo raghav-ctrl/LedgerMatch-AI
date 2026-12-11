@@ -1,4 +1,4 @@
-"""Local-only authentication for LedgerMatch. No native ML dependencies.
+"""Cookie authentication and request protections for local and demo hosting.
 Account creation is intentionally an offline operator command, not a public API.
 """
 import argparse
@@ -7,13 +7,11 @@ from contextlib import closing
 import getpass
 import hashlib
 import hmac
-from pathlib import Path
 import re
 import secrets
 import sqlite3
 import threading
 import time
-from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,14 +19,69 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
+from config import Settings, get_settings
+from data_paths import DATA_DIR
 
-DB_PATH = Path(__file__).resolve().parent.parent / 'data' / 'auth.db'
+DB_PATH = DATA_DIR / 'auth.db'
 COOKIE = 'ledgermatch_session'
 ITERATIONS = 600_000
 TTL = 8 * 60 * 60
-FRONTEND_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000']
-TRUSTED_ORIGINS = set(FRONTEND_ORIGINS + ['http://localhost:8000', 'http://127.0.0.1:8000'])
 router = APIRouter(prefix='/api/auth', tags=['Authentication'])
+
+
+class RequestSizeLimitMiddleware:
+    """Bound the actual streamed body, including requests without Content-Length.
+
+    Buffer before dispatch so no downstream parser or write starts on a body that
+    subsequently exceeds the limit. Only one bounded copy is replayed downstream.
+    """
+    def __init__(self, app, max_bytes):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        for key, value in scope.get('headers', []):
+            if key.lower() == b'content-length':
+                try:
+                    length = int(value)
+                    if length < 0:
+                        raise ValueError()
+                except ValueError:
+                    response = JSONResponse({'detail': 'Invalid Content-Length.'}, 400)
+                    return await response(scope, receive, send)
+                if length > self.max_bytes:
+                    return await self.reject(scope, receive, send)
+        chunks = []
+        size = 0
+        while True:
+            message = await receive()
+            if message['type'] == 'http.disconnect':
+                return
+            chunk = message.get('body', b'')
+            size += len(chunk)
+            if size > self.max_bytes:
+                return await self.reject(scope, receive, send)
+            chunks.append(chunk)
+            if not message.get('more_body', False):
+                break
+        body = b''.join(chunks)
+        delivered = False
+
+        async def replay():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {'type': 'http.request', 'body': body, 'more_body': False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+    async def reject(self, scope, receive, send):
+        response = JSONResponse({'detail': 'Request body exceeds the configured size limit.'}, 413,
+                                headers={'Cache-Control': 'no-store'})
+        await response(scope, receive, send)
 
 
 def connect():
@@ -131,8 +184,9 @@ def login(payload: Login, request: Request, response: Response):
             db.execute('DELETE FROM sessions WHERE token_hash=?', (token_hash(old),))
         db.execute('INSERT INTO sessions VALUES(?,?,?)', (token_hash(token), username, now+TTL))
     clear_attempts(username)
-    # Loopback HTTP development only. Production must use HTTPS + Secure.
-    response.set_cookie(COOKIE, token, httponly=True, secure=False, samesite='strict', path='/api', max_age=TTL)
+    response.set_cookie(COOKIE, token, httponly=True,
+                        secure=request.app.state.settings.cloud_mode,
+                        samesite='strict', path='/api', max_age=TTL)
     return {'username': username, 'role': row['role']}
 
 
@@ -147,35 +201,71 @@ def logout(request: Request, response: Response):
     if token and len(token) <= 128:
         with closing(connect()) as db, db:
             db.execute('DELETE FROM sessions WHERE token_hash=?', (token_hash(token),))
-    response.delete_cookie(COOKIE, path='/api', httponly=True, samesite='strict')
+    response.delete_cookie(COOKIE, path='/api', httponly=True,
+                           secure=request.app.state.settings.cloud_mode, samesite='strict')
     return {'status': 'logged_out'}
 
 
-def install_security(app: FastAPI):
-    """Call once, instead of the existing CORSMiddleware block."""
+DEMO_READ_POST_FIELDS = {
+    '/api/investigations/record': {'csv_text', 'record_id', 'control_name'},
+    '/api/investigations/vendors': {'csv_text'},
+    '/api/investigations/vendor': {'csv_text', 'vendor_id'},
+    '/api/workflow/list': {'csv_text', 'name'},
+    '/api/workflow/export': {'csv_text', 'name', 'format'},
+}
+
+
+def install_security(app: FastAPI, settings: Settings | None = None):
+    """Install once, keeping static assets public and every nonpublic API protected."""
+    settings = get_settings() if settings is None else settings
+    app.state.settings = settings
     app.include_router(router)
-    public = {'/', '/api/health', '/docs', '/redoc', '/openapi.json', '/docs/oauth2-redirect'}
+
+    def reject(detail, status=403):
+        return JSONResponse({'detail': detail}, status, headers={'Cache-Control': 'no-store'})
+
     async def guard(request: Request, call_next):
         path = request.url.path.rstrip('/') or '/'
-        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
-            if request.headers.get('origin') not in TRUSTED_ORIGINS:
-                return JSONResponse({'detail': 'Untrusted request origin.'}, 403, headers={'Cache-Control': 'no-store'})
-        if path not in public and path not in ('/api/auth/login', '/api/auth/logout'):
+        api = path == '/api' or path.startswith('/api/')
+        unsafe = request.method not in ('GET', 'HEAD', 'OPTIONS')
+        origin = request.headers.get('origin')
+        if api and ((unsafe and origin is None) or (origin is not None and origin not in settings.allowed_origins)):
+            return reject('Untrusted request origin.')
+        public = path == '/api/health' or path in ('/api/auth/login', '/api/auth/logout')
+        if api and not public and request.method != 'OPTIONS':
             user = await run_in_threadpool(get_user, request.cookies.get(COOKIE))
             if not user:
-                return JSONResponse({'detail': 'Sign in required.'}, 401, headers={'Cache-Control': 'no-store'})
+                return reject('Sign in required.', 401)
             request.state.user = user
             # All current DELETE operations are privileged; deny new DELETE routes by default.
             if request.method == 'DELETE' and user['role'] != 'admin':
-                return JSONResponse({'detail': 'Administrator permission required.'}, 403, headers={'Cache-Control': 'no-store'})
+                return reject('Administrator permission required.')
+        if api and settings.demo_mode:
+            if path == '/api/datasets/history' or path.startswith('/api/datasets/history/'):
+                return reject('Saved datasets are unavailable in the synthetic portfolio demo.')
+            if unsafe and path not in ('/api/auth/login', '/api/auth/logout'):
+                fields = DEMO_READ_POST_FIELDS.get(path) if request.method == 'POST' else None
+                if fields is None:
+                    return reject('Data modification and uploads are disabled in the portfolio demo.')
+                try:
+                    payload = await request.json()
+                except (ValueError, UnicodeError):
+                    return reject('Supply a JSON object for a synthetic demo read operation.', 422)
+                if (not isinstance(payload, dict) or set(payload) - fields
+                        or payload.get('csv_text') is not None or request.query_params):
+                    return reject('Demo investigations and reports accept only the built-in synthetic dataset.')
         response = await call_next(request)
-        if path.startswith('/api/'):
+        if api:
             response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Referrer-Policy'] = 'same-origin'
         return response
     app.middleware('http')(guard)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1'])
-    app.add_middleware(CORSMiddleware, allow_origins=FRONTEND_ORIGINS, allow_credentials=True,
+    app.add_middleware(CORSMiddleware, allow_origins=list(settings.allowed_origins), allow_credentials=True,
                        allow_methods=['GET','HEAD','POST','DELETE','OPTIONS'], allow_headers=['Content-Type'])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts), www_redirect=False)
+    app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.max_request_bytes)
 
 
 def main():

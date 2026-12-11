@@ -21,6 +21,8 @@
 @media(max-width:440px){.metrics {grid-template-columns:1fr;gap:10px;}.panel {padding:15px;}.sourceBand {padding:12px;}.sourceText {min-width:120px;}.main .actions button {flex:1;}.filters input:not([type=file]) {min-width:0;width:100%;}}
 @media(prefers-reduced-motion:reduce){.shell * {transition:none!important;}}
 
+.demoNotice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 20px;border:1px solid var(--border,#bdcbd5);border-radius:10px;padding:13px 16px;margin-bottom:20px;background:var(--surface,#fff);font-size:13px;line-height:1.5}.demoNotice b{color:var(--accent,#087a68)}.demoNotice span{color:var(--muted,#52677b)}.loginDemoNotice{grid-column:1/-1;margin:0;border-radius:0;background:#fff;border-width:0 0 1px}.demoLoginShell{grid-template-rows:auto 1fr}@media(max-width:800px){.demoLoginShell{grid-template-rows:auto auto 1fr}}
+
 /* Local account access and compact persistent sidebar header */
 .accountChip{display:grid;gap:1px;padding:4px 8px;font-size:12px;line-height:1.25;overflow-wrap:anywhere;max-width:180px}.accountChip small{font-size:10px;color:var(--muted)}
 @media(min-width:851px){.sidebar{gap:16px;overflow:hidden;padding-top:18px;padding-bottom:12px}.sidebar .brand,.sidebar .navLabel,.sidebar .sideFoot{flex-shrink:0}.sidebar nav{overflow-y:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#52677b transparent}.sidebar nav button{padding:9px 10px}.sidebar .sideFoot{gap:8px;padding-top:12px}.sidebar .navLabel{margin:4px 10px -6px}}

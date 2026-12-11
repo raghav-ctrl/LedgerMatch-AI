@@ -57,7 +57,7 @@ From the repository root:
 ```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install fastapi uvicorn openpyxl httpx
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe database.py
 .\.venv\Scripts\python.exe generate_data.py
 .\.venv\Scripts\python.exe risk_engine.py --evaluate
@@ -106,9 +106,89 @@ In `backend`, run:
 .\.venv\Scripts\python.exe -m ml.anomaly_detector --evaluate
 ```
 
-With the backend running, an unauthenticated `curl.exe -i http://localhost:8000/api/audit/findings` should return HTTP 401. In `frontend`, run `npx tsc --noEmit` and `npm run build`, then `npm run start` with the development frontend stopped.
+With the backend running, an unauthenticated `curl.exe -i http://localhost:8000/api/audit/findings` should return HTTP 401. In `frontend`, run `npm run typecheck` and `npm run build`, then `npm run start` with the development frontend stopped.
 
 Reported local verification: authentication tests passed, unauthenticated API returned 401, TypeScript and production build succeeded on 11 December 2026. A complete clean-clone installation has not yet been independently verified.
+
+## Render portfolio demo (prepared on `cloud-deployment`)
+
+The Docker build exports Next.js and serves the UI and FastAPI under one HTTPS origin. Node.js 24 builds the frontend; Python 3.14 runs the API as an unprivileged container user. No Node server or paid database is required at runtime. This configuration is a restricted synthetic demonstration; the original two-server local workflow keeps its existing features when cloud/demo environment variables are unset.
+
+Cloud mode requires demo mode, exact trusted hosts, HTTPS origins and an environment-provided auditor account. Login remains required. The frontend displays **Portfolio Demo — Synthetic Data Only**. Uploads, saved datasets, deletion, audit reruns and review changes are disabled on the server as well as in the UI. Authenticated investigations, vendor metrics, ML screening and CSV/XLSX/HTML reports use only the generated synthetic financial dataset. Public API documentation is disabled; `/api/health` and exported UI assets are public.
+
+First startup generates 1,000 synthetic invoices, runs the existing reconciliation engine and creates one restricted auditor account. Subsequent startups verify the synthetic database's provenance and reuse it without duplicating records or changing the account's password hash. Startup refuses unmarked nonempty directories, altered demo data, unexpected accounts and mismatched credentials. Interrupted initialization requires a fresh empty demo directory; it never removes or replaces existing files automatically. The Docker context excludes local data, accounts, sessions, credentials and build artifacts. BPI is not bundled: its views show an unavailable message and its APIs return HTTP 503 when the dataset is absent.
+
+### Environment settings
+
+Use [.env.example](.env.example) as documentation. Backend settings come from the process environment; it does not load `.env` automatically. Supply credentials only through the hosting environment, never in Git, Docker build arguments or frontend public variables.
+
+| Variable | Cloud value / purpose |
+| --- | --- |
+| `LEDGERMATCH_CLOUD_MODE` | `true`; secure cookies, disabled API docs and required static frontend |
+| `LEDGERMATCH_DEMO_MODE` | `true`; enforce synthetic-only read operations |
+| `LEDGERMATCH_ALLOWED_HOSTS` | Exact assigned hostname, e.g. `your-service.onrender.com`; comma-separated if using custom domains; no schemes, ports or wildcards |
+| `LEDGERMATCH_ALLOWED_ORIGINS` | Exact HTTPS origin, e.g. `https://your-service.onrender.com`; comma-separated; every origin's hostname must be allowed |
+| `LEDGERMATCH_DATA_DIR` | `/var/lib/ledgermatch-demo`; fresh isolated storage, outside the original `data/` directory |
+| `LEDGERMATCH_STATIC_DIR` | `/app/frontend-out`; complete export, separate from data storage |
+| `LEDGERMATCH_DEMO_USERNAME` | Operator-supplied username, 3–64 letters/digits/dots/underscores/hyphens, starting with a letter or digit |
+| `LEDGERMATCH_DEMO_PASSWORD` | Operator-supplied unique secret, 12–128 characters; no default |
+| `LEDGERMATCH_MAX_REQUEST_BYTES` | `3000000` by default; enforced on actual body bytes, including streamed requests |
+| `PORT` | Render provides it; the entry point defaults to `10000` and binds `0.0.0.0` |
+
+`LEDGERMATCH_STATIC_EXPORT=1`, `NEXT_PUBLIC_DEMO_MODE=true` and an empty `NEXT_PUBLIC_API_BASE_URL` are **frontend build settings**, already set in the Dockerfile. Static export disables Cache Components and Partial Prefetching for that build and forces relative API URLs. Runtime environment changes do not change compiled frontend flags. Never put credentials in any `NEXT_PUBLIC_*` value.
+
+### Hosting steps after review and publishing approval
+
+These steps create a live service. Preparing this branch does not publish it or deploy anything.
+
+1. Review and test the `cloud-deployment` changes. Commit and push that branch only after approval.
+2. Create a Render account, connect this repository and select the `cloud-deployment` branch. Use a single **Docker Web Service** with the **Free** instance plan. [render.yaml](render.yaml) describes the same service as a Blueprint; it does not include a disk or paid service.
+3. Set the exact assigned Render hostname and HTTPS origin in the two allowlists and provide the demo username/password through Render's environment settings. The Blueprint prompts for these four values using `sync: false`. If a hostname is assigned only after service creation, update the variables to the actual hostname before the first successful startup. Do not use wildcard hosts to work around this.
+4. Keep automatic deploys off (`autoDeployTrigger: "off"`). Confirm the branch, free plan and environment values before initiating the first approved deployment. Creating a service/Blueprint can itself start a deployment; do not do it before approval.
+5. Check `/api/health`, load the HTTPS homepage and sign in using the restricted auditor credentials. Confirm findings and reports work, BPI is unavailable, and imports/review writes remain blocked. Share auditor access privately with intended reviewers; credentials are never displayed on the website.
+
+Render HTTP health checks use the service's external hostname, or a verified custom domain. Include each domain you configure in both allowlists. See [Render health checks](https://render.com/docs/health-checks) and the [Blueprint reference](https://render.com/docs/blueprint-spec).
+
+### Deployment verification
+
+From `backend`, with cloud/demo variables unset in the test shell:
+
+```powershell
+.\.venv\Scripts\python.exe test_auth.py
+.\.venv\Scripts\python.exe -m unittest -v test_cloud
+```
+
+The cloud tests create disposable synthetic databases and never open the original financial data. They cover configuration validation, Secure/HttpOnly/SameSite cookies, allowed hosts/origins, authentication boundaries, disabled docs, demo write protection, rejection of user-supplied CSV/dataset selectors, read-only investigations and all report formats, missing BPI, idempotent initialization, preservation of existing unmarked data and declared/streamed request-size limits.
+
+From `frontend`:
+
+```powershell
+$env:LEDGERMATCH_STATIC_EXPORT = '1'
+$env:NEXT_PUBLIC_DEMO_MODE = 'true'
+$env:NEXT_PUBLIC_API_BASE_URL = ''
+npm run typecheck
+npm run build
+Remove-Item Env:LEDGERMATCH_STATIC_EXPORT, Env:NEXT_PUBLIC_DEMO_MODE, Env:NEXT_PUBLIC_API_BASE_URL
+```
+
+The static output is `frontend/out`. To return to the usual local Next.js workflow, clear these build variables and run `npm run dev` (or rebuild before `npm run start`).
+
+If Docker is installed, run from the repository root:
+
+```powershell
+docker build -t ledgermatch-ai:demo .
+docker run --rm --env-file .env -p 10000:10000 ledgermatch-ai:demo
+```
+
+The optional `.env` for `docker run` must contain operator-supplied cloud values and credentials; Git and Docker exclude it. Do not mount the original local `data/` directory. Full login testing requires HTTPS and an allowed hostname: cloud cookies intentionally do not authenticate requests over plain HTTP. For the original HTTP development workflow, use the local setup above.
+
+Verified on 11 December 2026: existing authentication regression passed; all 19 cloud tests passed; frontend typecheck and static export passed. A smoke test served the actual export and all 13 homepage-linked assets through FastAPI, authenticated with a Secure cookie, returned 100 control findings and 50 ML candidates, denied unauthenticated financial access and returned 503 for missing BPI. Isolated synthetic evaluation retained 100 true-positive rule findings with zero false positives/negatives and no legitimate split-payment flags; ML holdout remained 7 true positives, 3 false positives and 16 false negatives.
+
+Docker is not installed/on PATH in the current environment, so the container build/run has **not** been tested. No live Render deployment, Linux container verification, resource-limit benchmark or browser interaction/visual verification has been performed. Starlette emits a non-failing deprecation warning for the existing httpx TestClient dependency.
+
+### Hosting limitations
+
+Render's free web services sleep after 15 minutes without inbound traffic; wake-up takes time. Their files, including demo databases and sessions, are lost on restart, redeployment or spin-down and are generated again on startup. Monthly free allowances also apply. See [Render's free-service documentation](https://render.com/docs/free). Keep this service limited to a portfolio demonstration. No real financial data, permanent review history or durable credentials store is provided. Login throttling is process-local and resets on restart; the entry point uses one worker. Credentials must be supplied again through the environment after a new ephemeral instance starts.
 
 ## Security and limitations
 

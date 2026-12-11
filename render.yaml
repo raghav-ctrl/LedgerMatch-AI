@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: ledgermatch-ai-demo
+    runtime: docker
+    plan: free
+    repo: https://github.com/raghav-ctrl/LedgerMatch-AI
+    branch: cloud-deployment
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health
+    envVars:
+      - key: LEDGERMATCH_CLOUD_MODE
+        value: "true"
+      - key: LEDGERMATCH_DEMO_MODE
+        value: "true"
+      - key: LEDGERMATCH_DATA_DIR
+        value: /var/lib/ledgermatch-demo
+      - key: LEDGERMATCH_STATIC_DIR
+        value: /app/frontend-out
+      - key: LEDGERMATCH_MAX_REQUEST_BYTES
+        value: "3000000"
+      - key: LEDGERMATCH_ALLOWED_HOSTS
+        sync: false
+      - key: LEDGERMATCH_ALLOWED_ORIGINS
+        sync: false
+      - key: LEDGERMATCH_DEMO_USERNAME
+        sync: false
+      - key: LEDGERMATCH_DEMO_PASSWORD
+        sync: false

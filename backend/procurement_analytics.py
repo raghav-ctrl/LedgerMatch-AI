@@ -7,12 +7,13 @@ from contextlib import contextmanager
 from pathlib import Path
 import json
 import sqlite3
+from data_paths import DATA_DIR
 
-DB_PATH = Path(__file__).resolve().parent.parent / 'data' / 'bpi2019.db'
+DB_PATH = DATA_DIR / 'bpi2019.db'
 
 @contextmanager
-def connect(db_path=DB_PATH):
-    path = Path(db_path).resolve()
+def connect(db_path=None):
+    path = Path(db_path if db_path is not None else DB_PATH).resolve()
     if not path.is_file():
         raise FileNotFoundError(f'BPI database missing: {path}. Run import_bpi.py first.')
     conn = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
@@ -25,7 +26,7 @@ def connect(db_path=DB_PATH):
 def rows(conn, sql, params=()):
     return [dict(row) for row in conn.execute(sql, params)]
 
-def procurement_summary(db_path=DB_PATH):
+def procurement_summary(db_path=None):
     with connect(db_path) as conn:
         metadata = dict(conn.execute('SELECT key,value FROM bpi_import_metadata').fetchall())
         counts = dict(conn.execute('''SELECT
@@ -86,7 +87,7 @@ def procurement_summary(db_path=DB_PATH):
                     'No synthetic data or financial exposure amounts are included.'
                 ]}
 
-def case_timeline(case_id, db_path=DB_PATH):
+def case_timeline(case_id, db_path=None):
     with connect(db_path) as conn:
         case = conn.execute('SELECT * FROM bpi_cases WHERE case_id=?',(case_id,)).fetchone()
         if case is None:
@@ -95,7 +96,7 @@ def case_timeline(case_id, db_path=DB_PATH):
             FROM bpi_events WHERE case_id=? ORDER BY event_order''',(case_id,))
         return {'case':dict(case),'events':events}
 
-def sample_cases(limit=10, db_path=DB_PATH):
+def sample_cases(limit=10, db_path=None):
     if not 1 <= limit <= 100:
         raise ValueError('limit must be between 1 and 100')
     with connect(db_path) as conn:

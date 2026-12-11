@@ -8,7 +8,7 @@ import sqlite3
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
+from data_paths import DATA_DIR
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -16,7 +16,7 @@ from investigations import active_database
 from risk_engine import detect
 
 router = APIRouter(prefix='/api/workflow', tags=['Audit workflow'])
-DB = Path(__file__).resolve().parent.parent / 'data' / 'review_history.db'
+DB = DATA_DIR / 'review_history.db'
 STATUSES = ('Open', 'Under investigation', 'Resolved', 'Dismissed')
 
 class Source(BaseModel):

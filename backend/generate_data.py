@@ -7,12 +7,11 @@ not a statement of applicable GST law. Labels are for evaluation, not detection.
 import json
 import random
 from datetime import date, timedelta
-from pathlib import Path
+from data_paths import DATA_DIR
 
 from database import get_connection, initialize_database
 
 SEED = 42
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LABEL_PATH = DATA_DIR / "synthetic_ground_truth.json"
 PRODUCTS = [
     ("Business laptop", 45000, 85000),
